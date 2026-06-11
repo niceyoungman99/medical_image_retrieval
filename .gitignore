@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+course_work_venv/
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# Model weights
+*.pth
+*.pt
+*.ckpt
+
+# Generated embeddings / indexes
+data/*.npy
+data/*.npz
+data/*.joblib
+data/*embedding*.csv
+data/triplet_metadata.csv
+data/triplet_pca.joblib
+data/triplet_umap.joblib
+
+# Images / datasets
+data/images/
+*.png
+*.jpg
+*.jpeg
+
+# Temp
+temp_uploads/
+uploads/
+
+# OS
+.DS_Store
+Thumbs.db
