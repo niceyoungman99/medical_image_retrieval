@@ -16,23 +16,48 @@ class_names = {
     4: "other"
 }
 
+teacher_class_names = {
+    0: "normal",
+    1: "abnormal",
+}
+
+
+def short_text(text, max_len=180):
+    text = str(text or "").strip()
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 3].rstrip() + "..."
+
+
+def map_endpoint(mode, projection):
+    if mode == "teacher" and projection == "umap":
+        return "/embedding-map-teacher-umap"
+    if mode == "teacher":
+        return "/embedding-map-teacher"
+    if projection == "umap":
+        return "/embedding-map-umap"
+    return "/embedding-map"
+
+
 def build_umap_plot(payload):
-    response = requests.get(f"{BACKEND_URL}/embedding-map-umap")
+    mode = payload["mode"]
+    response = requests.get(f"{BACKEND_URL}{map_endpoint(mode, 'umap')}")
     points_payload = response.json()
     points = points_payload["points"]
 
     df = pd.DataFrame(points)
+    label_column = "class_name" if "class_name" in df.columns else "class_id"
 
     fig, ax = plt.subplots(figsize=(7, 5))
 
-    for class_id in sorted(df["class_id"].unique()):
-        part = df[df["class_id"] == class_id]
+    for class_value in sorted(df[label_column].unique()):
+        part = df[df[label_column] == class_value]
         ax.scatter(
             part["x"],
             part["y"],
             s=18,
             alpha=0.55,
-            label=class_names.get(int(class_id), "unknown")
+            label=str(class_value)
         )
 
     query = payload["query_umap_2d"]
@@ -54,7 +79,7 @@ def build_umap_plot(payload):
         label="top-k neighbors"
     )
 
-    ax.set_title("UMAP Embedding Space Visualization")
+    ax.set_title(f"{mode.capitalize()} UMAP Embedding Space")
     ax.set_xlabel("UMAP-1")
     ax.set_ylabel("UMAP-2")
     ax.legend(fontsize=8)
@@ -62,7 +87,7 @@ def build_umap_plot(payload):
 
     return fig
 
-def search_images(image_path, mode, top_k):
+def search_images(image_path, lateral_image_path, mode, top_k):
     if image_path is None:
         return [], "Загрузите изображение.", None, None
 
@@ -70,16 +95,30 @@ def search_images(image_path, mode, top_k):
         files = {
             "file": (os.path.basename(image_path), f, "image/png")
         }
-        data = {
-            "mode": mode,
-            "top_k": int(top_k)
-        }
 
-        response = requests.post(
-            f"{BACKEND_URL}/search",
-            files=files,
-            data=data
-        )
+        lateral_handle = None
+        try:
+            if mode == "teacher" and lateral_image_path is not None:
+                lateral_handle = open(lateral_image_path, "rb")
+                files["lateral_file"] = (
+                    os.path.basename(lateral_image_path),
+                    lateral_handle,
+                    "image/png",
+                )
+
+            data = {
+                "mode": mode,
+                "top_k": int(top_k)
+            }
+
+            response = requests.post(
+                f"{BACKEND_URL}/search",
+                files=files,
+                data=data
+            )
+        finally:
+            if lateral_handle is not None:
+                lateral_handle.close()
 
     if response.status_code != 200:
         return [], response.text, None, None
@@ -97,19 +136,35 @@ def search_images(image_path, mode, top_k):
     for item in results:
         image_file = item["image_path"]
 
-        caption = (
-            f"Top {item['rank']} | "
-            f"{item['class_name']} | "
-            f"sim={item['similarity']:.3f}"
-        )
+        if payload["mode"] == "teacher":
+            caption = (
+                f"Top {item['rank']} | "
+                f"{item.get('case_group', item['class_name'])} | "
+                f"sim={item['similarity']:.3f}"
+            )
+        else:
+            caption = (
+                f"Top {item['rank']} | "
+                f"{item['class_name']} | "
+                f"sim={item['similarity']:.3f}"
+            )
 
         gallery_items.append((image_file, caption))
 
-        text_lines.append(
-            f"Top {item['rank']}: uid={item['uid']}, "
-            f"class={item['class_name']}, "
-            f"similarity={item['similarity']:.4f}"
-        )
+        if payload["mode"] == "teacher":
+            text_lines.append(
+                f"Top {item['rank']}: uid={item['uid']}, "
+                f"case={item.get('case_group', item['class_name'])}, "
+                f"similarity={item['similarity']:.4f}, "
+                f"Problems={short_text(item.get('Problems', ''))}, "
+                f"Report={short_text(item.get('narrative_text', ''))}"
+            )
+        else:
+            text_lines.append(
+                f"Top {item['rank']}: uid={item['uid']}, "
+                f"class={item['class_name']}, "
+                f"similarity={item['similarity']:.4f}"
+            )
 
     pca_fig = build_embedding_plot(payload)
     umap_fig = build_umap_plot(payload)
@@ -118,22 +173,24 @@ def search_images(image_path, mode, top_k):
 
 
 def build_embedding_plot(payload):
-    response = requests.get(f"{BACKEND_URL}/embedding-map")
+    mode = payload["mode"]
+    response = requests.get(f"{BACKEND_URL}{map_endpoint(mode, 'pca')}")
     points_payload = response.json()
     points = points_payload["points"]
 
     df = pd.DataFrame(points)
+    label_column = "class_name" if "class_name" in df.columns else "class_id"
 
     fig, ax = plt.subplots(figsize=(7, 5))
 
-    for class_id in sorted(df["class_id"].unique()):
-        part = df[df["class_id"] == class_id]
+    for class_value in sorted(df[label_column].unique()):
+        part = df[df[label_column] == class_value]
         ax.scatter(
             part["x"],
             part["y"],
             s=18,
             alpha=0.55,
-            label=class_names.get(int(class_id), "unknown")
+            label=str(class_value)
         )
 
     query = payload["query_2d"]
@@ -155,7 +212,7 @@ def build_embedding_plot(payload):
         label="top-k neighbors"
     )
 
-    ax.set_title("Embedding Space Visualization")
+    ax.set_title(f"{mode.capitalize()} PCA Embedding Space")
     ax.set_xlabel("PCA-1")
     ax.set_ylabel("PCA-2")
     ax.legend(fontsize=8)
@@ -171,8 +228,7 @@ with gr.Blocks(title="MedImage Retrieval System") as demo:
         
         Веб-приложение для поиска похожих фронтальных рентгенографических снимков грудной клетки.
         
-        Сейчас доступен режим **Triplet Retrieval**.  
-        Режим **Teacher-based Retrieval** будет добавлен следующим этапом.
+        Доступны режимы **Triplet Retrieval** и **Teacher-based Retrieval**.
         """
     )
 
@@ -183,8 +239,13 @@ with gr.Blocks(title="MedImage Retrieval System") as demo:
                 label="Загрузите frontal chest X-ray"
             )
 
+            lateral_image = gr.Image(
+                type="filepath",
+                label="Опционально: lateral chest X-ray для teacher"
+            )
+
             mode = gr.Radio(
-                choices=["triplet"],
+                choices=["triplet", "teacher"],
                 value="triplet",
                 label="Режим поиска"
             )
@@ -220,7 +281,7 @@ with gr.Blocks(title="MedImage Retrieval System") as demo:
 
     search_button.click(
         fn=search_images,
-        inputs=[input_image, mode, top_k],
+        inputs=[input_image, lateral_image, mode, top_k],
         outputs=[gallery, result_text, pca_plot, umap_plot]
     )
 
