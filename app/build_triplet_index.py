@@ -1,5 +1,3 @@
-import os
-import sys
 import torch
 import pandas as pd
 import numpy as np
@@ -11,26 +9,28 @@ from sklearn.decomposition import PCA
 import joblib
 import umap
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from app.models import TripletNet
+from app.paths import (
+    APP_DATA_DIR,
+    DATA_DIR,
+    MODEL_PATH,
+    portable_project_path,
+    resolve_image_path,
+)
 from app.transforms import val_test_transform
 
 
-ROOT_DIR = r"C:\Users\Oresh\medical_image_retrieval"
-CSV_PATH = os.path.join(ROOT_DIR, "data", "test_items.csv")
-MODEL_PATH = os.path.join(ROOT_DIR, r"best_triplet_model_exp_2_2.pth")
+CSV_PATH = DATA_DIR / "test_items.csv"
 
-OUTPUT_DIR = os.path.join(ROOT_DIR, r"app_data")
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+APP_DATA_DIR.mkdir(exist_ok=True)
 
-EMBEDDINGS_PATH = os.path.join(OUTPUT_DIR, "triplet_embeddings.npy")
-METADATA_PATH = os.path.join(OUTPUT_DIR, "triplet_metadata.csv")
-PCA_PATH = os.path.join(OUTPUT_DIR, "triplet_pca.joblib")
-EMBEDDING_2D_PATH = os.path.join(OUTPUT_DIR, "triplet_embedding_2d.csv")
+EMBEDDINGS_PATH = APP_DATA_DIR / "triplet_embeddings.npy"
+METADATA_PATH = APP_DATA_DIR / "triplet_metadata.csv"
+PCA_PATH = APP_DATA_DIR / "triplet_pca.joblib"
+EMBEDDING_2D_PATH = APP_DATA_DIR / "triplet_embedding_2d.csv"
 
-UMAP_PATH = os.path.join(OUTPUT_DIR, "triplet_umap.joblib")
-UMAP_2D_PATH = os.path.join(OUTPUT_DIR, "triplet_umap_2d.csv")
+UMAP_PATH = APP_DATA_DIR / "triplet_umap.joblib"
+UMAP_2D_PATH = APP_DATA_DIR / "triplet_umap_2d.csv"
 
 EMBEDDING_DIM = 256
 BATCH_SIZE = 32
@@ -45,7 +45,7 @@ class EmbeddingDataset(Dataset):
 
     def __getitem__(self, idx):
         row = self.df.iloc[idx]
-        img = Image.open(row["image_path"]).convert("RGB")
+        img = Image.open(resolve_image_path(row["image_path"])).convert("RGB")
 
         if self.transform:
             img = self.transform(img)
@@ -59,6 +59,7 @@ def main():
     print("Device:", device)
 
     df = pd.read_csv(CSV_PATH)
+    df["image_path"] = df["image_path"].apply(portable_project_path)
     print("Rows:", len(df))
     print("Columns:", df.columns.tolist())
 
@@ -112,11 +113,11 @@ def main():
     print("Saved:", EMBEDDING_2D_PATH)
 
     umap_model = umap.UMAP(
-    n_components=2,
-    n_neighbors=15,
-    min_dist=0.1,
-    metric="cosine",
-    random_state=42
+        n_components=2,
+        n_neighbors=15,
+        min_dist=0.1,
+        metric="cosine",
+        random_state=42
     )
 
     umap_coords_2d = umap_model.fit_transform(embeddings)

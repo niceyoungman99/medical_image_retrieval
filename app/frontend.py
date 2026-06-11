@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 
-BACKEND_URL = "http://127.0.0.1:8000"
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://127.0.0.1:8000")
 
 class_names = {
     0: "normal",
@@ -64,7 +64,7 @@ def build_umap_plot(payload):
 
 def search_images(image_path, mode, top_k):
     if image_path is None:
-        return [], "Загрузите изображение.", None
+        return [], "Загрузите изображение.", None, None
 
     with open(image_path, "rb") as f:
         files = {
@@ -82,7 +82,7 @@ def search_images(image_path, mode, top_k):
         )
 
     if response.status_code != 200:
-        return [], response.text, None
+        return [], response.text, None, None
 
     payload = response.json()
     results = payload["results"]

@@ -1,6 +1,5 @@
-import os
-import sys
 import uuid
+from pathlib import Path
 import torch
 import pandas as pd
 import numpy as np
@@ -11,25 +10,27 @@ from fastapi.responses import JSONResponse
 import torch.nn.functional as F
 import joblib
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from app.models import TripletNet
+from app.paths import APP_DATA_DIR, MODEL_PATH, TEMP_UPLOADS_DIR
 from app.transforms import val_test_transform
 
 
-ROOT_DIR = r"C:\Users\Oresh\medical_image_retrieval"
-MODEL_PATH = os.path.join(ROOT_DIR, "best_triplet_model_exp_2_2.pth")
-DATA_DIR = os.path.join(ROOT_DIR, "app_data")
+EMBEDDINGS_PATH = APP_DATA_DIR / "triplet_embeddings.npy"
+METADATA_PATH = APP_DATA_DIR / "triplet_metadata.csv"
+PCA_PATH = APP_DATA_DIR / "triplet_pca.joblib"
+EMBEDDING_2D_PATH = APP_DATA_DIR / "triplet_embedding_2d.csv"
+UMAP_PATH = APP_DATA_DIR / "triplet_umap.joblib"
+UMAP_2D_PATH = APP_DATA_DIR / "triplet_umap_2d.csv"
 
-EMBEDDINGS_PATH = os.path.join(DATA_DIR, "triplet_embeddings.npy")
-METADATA_PATH = os.path.join(DATA_DIR, "triplet_metadata.csv")
-PCA_PATH = os.path.join(DATA_DIR, "triplet_pca.joblib")
-EMBEDDING_2D_PATH = os.path.join(DATA_DIR, "triplet_embedding_2d.csv")
-UMAP_PATH = os.path.join(DATA_DIR, "triplet_umap.joblib")
-UMAP_2D_PATH = os.path.join(DATA_DIR, "triplet_umap_2d.csv")
-
-TEMP_DIR = os.path.join(ROOT_DIR, "temp_uploads")
-os.makedirs(TEMP_DIR, exist_ok=True)
+TEMP_UPLOADS_DIR.mkdir(exist_ok=True)
+REQUIRED_INDEX_FILES = [
+    EMBEDDINGS_PATH,
+    METADATA_PATH,
+    PCA_PATH,
+    EMBEDDING_2D_PATH,
+    UMAP_PATH,
+    UMAP_2D_PATH,
+]
 
 EMBEDDING_DIM = 256
 
@@ -57,6 +58,14 @@ model = TripletNet(embedding_dim=EMBEDDING_DIM).to(device)
 state_dict = torch.load(MODEL_PATH, map_location=device)
 model.load_state_dict(state_dict)
 model.eval()
+
+missing_index_files = [str(path) for path in REQUIRED_INDEX_FILES if not path.exists()]
+if missing_index_files:
+    missing = "\n".join(missing_index_files)
+    raise RuntimeError(
+        "Search index files are missing. Run `python -m app.build_triplet_index` "
+        f"from the project root before starting the backend.\nMissing files:\n{missing}"
+    )
 
 triplet_embeddings = np.load(EMBEDDINGS_PATH).astype("float32")
 metadata = pd.read_csv(METADATA_PATH)
@@ -98,12 +107,12 @@ async def search(
             content={"error": "Сейчас доступен только режим triplet. Teacher-based добавим позже."}
         )
 
-    file_ext = os.path.splitext(file.filename)[1]
+    file_ext = Path(file.filename or "").suffix
     if file_ext == "":
         file_ext = ".png"
 
     query_filename = f"{uuid.uuid4().hex}{file_ext}"
-    query_path = os.path.join(TEMP_DIR, query_filename)
+    query_path = TEMP_UPLOADS_DIR / query_filename
 
     with open(query_path, "wb") as f:
         f.write(await file.read())
@@ -166,7 +175,7 @@ async def search(
     return {
         "mode": mode,
         "top_k": top_k,
-        "query_path": query_path,
+        "query_path": str(query_path),
         "query_2d": {
             "x": float(query_2d[0]),
             "y": float(query_2d[1])
